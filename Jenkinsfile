@@ -17,7 +17,7 @@ pipeline {
         stage('Docker Login') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
-                    bat "docker login -u %USERNAME% -p %PASSWORD%"
+                    bat "echo %PASSWORD% | docker login -u %USERNAME% --password-stdin"
                 }
             }
         }
@@ -32,12 +32,9 @@ pipeline {
 
         stage('Push to Docker Hub') {
             steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
-                    bat "docker login -u %USERNAME% -p %PASSWORD%"
-                    bat "docker push %DOCKER_HUB_USER%/nexus-db:%IMAGE_TAG%"
-                    bat "docker push %DOCKER_HUB_USER%/nexus-backend:%IMAGE_TAG%"
-                    bat "docker push %DOCKER_HUB_USER%/nexus-frontend:%IMAGE_TAG%"
-                }
+                bat "docker push %DOCKER_HUB_USER%/nexus-db:%IMAGE_TAG%"
+                bat "docker push %DOCKER_HUB_USER%/nexus-backend:%IMAGE_TAG%"
+                bat "docker push %DOCKER_HUB_USER%/nexus-frontend:%IMAGE_TAG%"
             }
         }
 
@@ -45,13 +42,13 @@ pipeline {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'github-creds', usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
                     bat """
-                        powershell -Command "(Get-Content k8s/db-deployment.yaml) -replace '%DOCKER_HUB_USER%/nexus-db:.*', '%DOCKER_HUB_USER%/nexus-db:%IMAGE_TAG%' | Set-Content k8s/db-deployment.yaml"
-                        powershell -Command "(Get-Content k8s/backend-deployment.yaml) -replace '%DOCKER_HUB_USER%/nexus-backend:.*', '%DOCKER_HUB_USER%/nexus-backend:%IMAGE_TAG%' | Set-Content k8s/backend-deployment.yaml"
-                        powershell -Command "(Get-Content k8s/frontend-deployment.yaml) -replace '%DOCKER_HUB_USER%/nexus-frontend:.*', '%DOCKER_HUB_USER%/nexus-frontend:%IMAGE_TAG%' | Set-Content k8s/frontend-deployment.yaml"
+                        powershell -Command "(Get-Content k8s/db-deployment.yaml) -replace '(image:\\s*)%DOCKER_HUB_USER%/nexus-db:.*', '\$1%DOCKER_HUB_USER%/nexus-db:%IMAGE_TAG%' | Set-Content k8s/db-deployment.yaml"
+                        powershell -Command "(Get-Content k8s/backend-deployment.yaml) -replace '(image:\\s*)%DOCKER_HUB_USER%/nexus-backend:.*', '\$1%DOCKER_HUB_USER%/nexus-backend:%IMAGE_TAG%' | Set-Content k8s/backend-deployment.yaml"
+                        powershell -Command "(Get-Content k8s/frontend-deployment.yaml) -replace '(image:\\s*)%DOCKER_HUB_USER%/nexus-frontend:.*', '\$1%DOCKER_HUB_USER%/nexus-frontend:%IMAGE_TAG%' | Set-Content k8s/frontend-deployment.yaml"
                         git config user.email "jenkins@nexus.com"
                         git config user.name "Jenkins"
-                        git add k8s/
-                        git commit -m "ci: update image tags to %IMAGE_TAG%"
+                        git add k8s/db-deployment.yaml k8s/backend-deployment.yaml k8s/frontend-deployment.yaml
+                        git commit -m "ci: update image tags to %IMAGE_TAG% [skip ci]"
                         git push https://%USERNAME%:%PASSWORD%@github.com/Codecrafter-png/nexus-wms.git main
                     """
                 }
@@ -60,6 +57,9 @@ pipeline {
     }
 
     post {
+        always {
+            bat "docker logout"
+        }
         success {
             echo 'Pipeline completed successfully!'
         }

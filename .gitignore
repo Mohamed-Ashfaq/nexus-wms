@@ -1,0 +1,6 @@
+node_modules/
+build/
+.env
+backend/.env
+k8s/secrets.yaml
+.DS_Store

@@ -44,6 +44,8 @@ const styles = {
   formActions: { display: 'flex', gap: 12, justifyContent: 'flex-end' },
   emptyState: { textAlign: 'center', padding: '60px 20px', color: '#333' },
   emptyIcon: { fontSize: 48, marginBottom: 16 },
+  errorBanner: { background: 'rgba(230,57,70,0.12)', border: '1px solid #e63946', color: '#ff8a92', borderRadius: 10, padding: '12px 16px', marginBottom: 20, fontSize: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+  dismissBtn: { background: 'transparent', border: 'none', color: '#ff8a92', cursor: 'pointer', fontSize: 16, fontWeight: 700, padding: '0 4px' },
 };
 
 const stockStatus = (qty) => {
@@ -57,21 +59,40 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [modal, setModal] = useState(false);
-  const [form, setForm] = useState({ name: '', sku: '', quantity: '', location: '', price: '' });
+  const [form, setForm] = useState({ name: '', sku: '', quantity: '', location: '' });
   const [editId, setEditId] = useState(null);
   const [activeNav, setActiveNav] = useState('dashboard');
   const [hoveredRow, setHoveredRow] = useState(null);
+  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const fetchProducts = () => fetch(API).then(r => r.json()).then(setProducts).catch(() => {});
+  const fetchProducts = async () => {
+    try {
+      const res = await fetch(API);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to load products (${res.status})`);
+      }
+      if (!Array.isArray(data)) {
+        throw new Error('Unexpected response format from server');
+      }
+      setProducts(data);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Could not reach the backend server');
+    }
+  };
 
   useEffect(() => { fetchProducts(); }, []);
 
   const openModal = (product = null) => {
+    setFormError('');
     if (product) {
-      setForm({ name: product.name, sku: product.sku, quantity: product.quantity, location: product.location, price: product.price || '' });
+      setForm({ name: product.name, sku: product.sku, quantity: product.quantity, location: product.location || '' });
       setEditId(product.id);
     } else {
-      setForm({ name: '', sku: '', quantity: '', location: '', price: '' });
+      setForm({ name: '', sku: '', quantity: '', location: '' });
       setEditId(null);
     }
     setModal(true);
@@ -79,25 +100,57 @@ export default function App() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const method = editId ? 'PUT' : 'POST';
-    const url = editId ? `${API}/${editId}` : API;
-    await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...form, quantity: Number(form.quantity) }),
-    });
-    setModal(false);
-    fetchProducts();
+    setFormError('');
+    const qty = Number(form.quantity);
+    if (!Number.isInteger(qty) || qty < 0) {
+      setFormError('Quantity must be a whole number of 0 or more.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const method = editId ? 'PUT' : 'POST';
+      const url = editId ? `${API}/${editId}` : API;
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name.trim(),
+          sku: form.sku.trim(),
+          quantity: qty,
+          location: form.location.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      setModal(false);
+      await fetchProducts();
+    } catch (err) {
+      setFormError(err.message || 'Failed to save product');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this product?')) return;
-    await fetch(`${API}/${id}`, { method: 'DELETE' });
-    fetchProducts();
+    try {
+      const res = await fetch(`${API}/${id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to delete product (${res.status})`);
+      }
+      await fetchProducts();
+    } catch (err) {
+      setError(err.message || 'Failed to delete product');
+    }
   };
 
   const filtered = products.filter(p => {
-    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) || p.sku.toLowerCase().includes(search.toLowerCase());
+    const query = search.toLowerCase();
+    const matchSearch = (p.name || '').toLowerCase().includes(query) || (p.sku || '').toLowerCase().includes(query);
     const status = stockStatus(p.quantity).label;
     const matchFilter = filterStatus === 'all' || status === filterStatus;
     return matchSearch && matchFilter;
@@ -146,6 +199,13 @@ export default function App() {
             + Add Product
           </button>
         </div>
+
+        {error && (
+          <div style={styles.errorBanner}>
+            <span>⚠️ {error}</span>
+            <button style={styles.dismissBtn} onClick={() => setError('')} aria-label="Dismiss error">×</button>
+          </div>
+        )}
 
         {/* Stats */}
         <div style={styles.statsGrid}>
@@ -277,13 +337,18 @@ export default function App() {
         <div style={styles.modal} onClick={(e) => e.target === e.currentTarget && setModal(false)}>
           <div style={styles.modalBox}>
             <div style={styles.modalTitle}>{editId ? '✏️ Edit Product' : '➕ Add New Product'}</div>
+            {formError && (
+              <div style={{ ...styles.errorBanner, marginBottom: 16 }}>
+                <span>⚠️ {formError}</span>
+              </div>
+            )}
             <form onSubmit={handleSubmit}>
               <div style={styles.formGrid}>
                 {[
-                  { key: 'name', label: 'Product Name', placeholder: 'e.g. Laptop Pro', span: true },
-                  { key: 'sku', label: 'SKU', placeholder: 'e.g. SKU-001' },
-                  { key: 'quantity', label: 'Quantity', placeholder: '0', type: 'number' },
-                  { key: 'location', label: 'Location', placeholder: 'e.g. A1' },
+                  { key: 'name', label: 'Product Name', placeholder: 'e.g. Laptop Pro', span: true, maxLength: 100 },
+                  { key: 'sku', label: 'SKU', placeholder: 'e.g. SKU-001', maxLength: 50 },
+                  { key: 'quantity', label: 'Quantity', placeholder: '0', type: 'number', min: 0, step: 1 },
+                  { key: 'location', label: 'Location', placeholder: 'e.g. A1', maxLength: 50 },
                 ].map(f => (
                   <div key={f.key} style={{ ...styles.formGroup, gridColumn: f.span ? 'span 2' : 'span 1' }}>
                     <label style={styles.label}>{f.label}</label>
@@ -291,6 +356,9 @@ export default function App() {
                       style={styles.input}
                       type={f.type || 'text'}
                       placeholder={f.placeholder}
+                      min={f.min}
+                      step={f.step}
+                      maxLength={f.maxLength}
                       value={form[f.key]}
                       onChange={e => setForm({ ...form, [f.key]: e.target.value })}
                       required={f.key !== 'location'}
@@ -299,8 +367,10 @@ export default function App() {
                 ))}
               </div>
               <div style={styles.formActions}>
-                <button type="button" style={styles.btnSecondary} onClick={() => setModal(false)}>Cancel</button>
-                <button type="submit" style={styles.btnPrimary}>{editId ? 'Update Product' : 'Add Product'}</button>
+                <button type="button" style={styles.btnSecondary} onClick={() => setModal(false)} disabled={submitting}>Cancel</button>
+                <button type="submit" style={{ ...styles.btnPrimary, opacity: submitting ? 0.6 : 1 }} disabled={submitting}>
+                  {submitting ? 'Saving...' : (editId ? 'Update Product' : 'Add Product')}
+                </button>
               </div>
             </form>
           </div>
