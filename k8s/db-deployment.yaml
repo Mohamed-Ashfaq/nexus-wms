@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: nexus-db
-          image: mohamedashfaq/nexus-db:v17
+          image: mohamedashfaq/nexus-db:v18
           ports:
             - containerPort: 5432
           env:

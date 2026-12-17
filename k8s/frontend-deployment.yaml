@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: nexus-frontend
-          image: mohamedashfaq/nexus-frontend:v17
+          image: mohamedashfaq/nexus-frontend:v18
           imagePullPolicy: Always
           ports:
             - containerPort: 80
