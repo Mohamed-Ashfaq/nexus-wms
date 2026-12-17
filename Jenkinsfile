@@ -10,7 +10,7 @@ pipeline {
 
         stage('Checkout') {
             steps {
-                git branch: 'main', url: 'https://github.com/Codecrafter-png/nexus-wms.git'
+                git branch: 'main', url: 'https://github.com/Mohamed-Ashfaq/nexus-wms.git'
             }
         }
 
@@ -49,7 +49,7 @@ pipeline {
                         git config user.name "Jenkins"
                         git add k8s/db-deployment.yaml k8s/backend-deployment.yaml k8s/frontend-deployment.yaml
                         git commit -m "ci: update image tags to %IMAGE_TAG% [skip ci]"
-                        git push https://%USERNAME%:%PASSWORD%@github.com/Codecrafter-png/nexus-wms.git main
+                        git push https://%USERNAME%:%PASSWORD%@github.com/Mohamed-Ashfaq/nexus-wms.git main
                     """
                 }
             }
